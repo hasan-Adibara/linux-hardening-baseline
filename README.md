@@ -1,6 +1,6 @@
 # Linux hardening baseline: the config file exists, the audit box is ticked, and the kernel never agreed to any of it
 
-Most Linux hardening baselines are theater because they are applied as a checklist of sysctl lines pasted into `/etc/sysctl.d/99-hardening.conf`, and nobody ever verifies that the kernel actually accepted them. I have run engagements against hardened estates where `kernel.unprivileged_bpf_disabled` was set to a value the running kernel silently ignored, and where `kernel.lockdown` was written into sysctl.conf even though lockdown is a boot-time mode driven by the `lockdown=` kernel parameter, not a runtime tunable. The file exists, the scanner passes, and the control is fiction. That gap between what a baseline says and what the kernel enforces is not an edge case -- it is the normal state of every Linux fleet I have assessed, and it is exactly where post-exploitation lives. This document is my method for closing that gap: read what the kernel is actually doing, not what the document claims, and design the baseline so that every line is verifiable from the attacker's seat.
+Two years of audit logs. Zero entries for the activity the rules existed to catch. That is what I found on one engagement where the client had auditd rules copied from a blog and the `-k exec` rule was on `-S execve` for `arch=b64` only -- so every 32-bit binary, which is exactly what the malware I was emulating used, produced nothing. Most Linux hardening baselines fail the same way: applied as a checklist of sysctl lines pasted into `/etc/sysctl.d/99-hardening.conf`, verified by a scanner reading the file, while the running kernel silently ignored half of it. I have run engagements against hardened estates where `kernel.unprivileged_bpf_disabled` was set to a value the kernel never accepted, and where `kernel.lockdown` was written into sysctl.conf even though lockdown is a boot-time mode driven by the `lockdown=` kernel parameter, not a runtime tunable. The file exists, the scanner passes, and the control is fiction. That gap between what a baseline says and what the kernel enforces is not an edge case -- it is the normal state of every Linux fleet I have assessed, and it is exactly where post-exploitation lives. My method closes the gap: read what the kernel is actually doing, not what the document claims, and design the baseline so that every line is verifiable from the attacker's seat.
 
 ## What the kernel actually enforces is the whole question
 
@@ -29,7 +29,7 @@ MaxAuthTries 3
 AllowGroups ssh-users
 ```
 
-The second-order point is the account-to-key inventory, not the config: keys outlive their owners. Every engagement I run `for u in $(ls /home); do ls -l /home/$u/.ssh/authorized_keys 2>/dev/null; done` style sweeps (or an auditd watch on the path) and find ex-employees' keys and contractor keys nobody revoked. An SSH config that matches CIS exactly, attached to an authorized_keys inventory nobody has reviewed since the last reorganization, is an unlocked door with a compliant plaque on it.
+And the part that matters more than the config: the account-to-key inventory. Keys outlive their owners. On every engagement I run `for u in $(ls /home); do ls -l /home/$u/.ssh/authorized_keys 2>/dev/null; done` style sweeps (or an auditd watch on the path) and find ex-employees' keys and contractor keys nobody revoked. An SSH config that matches CIS exactly, attached to an authorized_keys inventory nobody has reviewed since the last reorganization, is an unlocked door with a compliant plaque on it.
 
 ## auditd: the only logging that survives a competent attacker
 
@@ -45,7 +45,7 @@ syslog and journald are for humans; auditd is for forensics, and it is the one L
 -a always,exit -F arch=b64 -S init_module,finit_module -k modules
 ```
 
-What each rule buys during an incident: the identity watches catch the account and key planting I described above; the execve rule gives you a process history that survives shell history deletion; the module rule is your persistence tripwire. The field note that keeps me honest about auditd: on one engagement the client had auditd rules copied from a blog and the `-k exec` rule was on `-S execve` for `arch=b64` only, so every 32-bit binary -- which is what the malware I was emulating used -- produced nothing. Two years of audit logs, zero entries for the class of activity the rules existed to catch. Baseline rules must be tested against a simulated attack, not reviewed as text, or you are auditing the grammar of the rules and not their behavior.
+What each rule buys during an incident: the identity watches catch the account and key planting I described above; the execve rule gives you a process history that survives shell history deletion; the module rule is your persistence tripwire. And the lesson that opened this piece applies to every rule above: baseline rules must be tested against a simulated attack, not reviewed as text, or you are auditing the grammar of the rules and not their behavior.
 
 ## PAM, sudo, and the honest privilege model
 
