@@ -1,0 +1,30 @@
+# Lab for linux-hardening-baseline: one Ubuntu 22.04 VM whose hardening was
+# applied "from the blog" -- config files look CIS-clean, the running kernel
+# ignores half of it. Docker cannot host this lab (the whole point is kernel
+# state), so the recipe is a VM.
+#
+# One-shot (in the VM):
+#   # 1. paper kernel: paste the config a scanner would pass
+#   sudo tee /etc/sysctl.d/99-hardening.conf <<'EOF'
+#   kernel.unprivileged_bpf_disabled = 1
+#   kernel.yama.ptrace_scope = 2
+#   kernel.kptr_restrict = 2
+#   kernel.dmesg_restrict = 1
+#   EOF
+#   # 2. do NOT run sysctl --system ; the file exists, the kernel never sees it
+#   # 3. b64-only audit rule
+#   sudo tee /etc/audit/rules.d/hardening.rules <<'EOF'
+#   -a always,exit -F arch=b64 -S execve -k exec
+#   EOF
+#   sudo augenrules --load
+#   # 4. sshd: PermitRootLogin yes
+#   # 5. run the comparison from your workstation
+#   python3 ../v5-poc/linux-hardening-baseline-poc.py --sshd /etc/ssh/sshd_config
+#
+# Expected: verdict "paper kernel claims 5/5, running kernel enforces 1/5".
+# Then apply the baseline for real (sysctl --system, b32+b64 rules,
+# PermitRootLogin prohibit-password), re-run, expect "enforces 5/5" -- the
+# same script is the regression test for the fix.
+#
+# VM sizing: 1 vCPU, 1 GB RAM, Ubuntu 22.04 server, ssh reachable from the
+# host running the POC.
